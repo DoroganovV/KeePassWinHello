@@ -7,6 +7,7 @@ using KeePass.Forms;
 using KeePassLib.Keys;
 using KeePassLib.Serialization;
 using KeePassWinHello.Utilities;
+using System.Collections.Concurrent;
 
 namespace KeePassWinHello
 {
@@ -28,6 +29,9 @@ namespace KeePassWinHello
         private int _masterKeyTries = NoChanges;
         private IDisposable _warningSuppresser;
 
+        private readonly ConcurrentDictionary<string, byte> _manualAuthPending =
+            new ConcurrentDictionary<string, byte>();
+
         private bool _notifiedAboutRdp = false;
 
         public int KeysCount { get { return _keyStorage.Count; } }
@@ -39,13 +43,41 @@ namespace KeePassWinHello
             _keyStorage = KeyStorageFactory.Create(_keyCipher.AuthProvider);
         }
 
+        private void MarkManualAuthenticationPending(string dbPath)
+        {
+            if (!String.IsNullOrEmpty(dbPath))
+                _manualAuthPending[dbPath] = 0;
+        }
+
+        private bool ConsumeManualAuthenticationPending(string dbPath)
+        {
+            if (String.IsNullOrEmpty(dbPath))
+                return false;
+
+            byte unused;
+            return _manualAuthPending.TryRemove(dbPath, out unused);
+        }
+
+        private void ClearManualAuthenticationPending(string dbPath)
+        {
+            if (String.IsNullOrEmpty(dbPath))
+                return;
+
+            byte unused;
+            _manualAuthPending.TryRemove(dbPath, out unused);
+        }
+
         public void OnKeyPrompt(KeyPromptForm keyPromptForm)
         {
             if (!Settings.Instance.Enabled)
                 return;
 
+            string dbPath = GetDbPath(keyPromptForm);
+
             if (SystemInformation.TerminalServerSession) // RDP
             {
+                MarkManualAuthenticationPending(dbPath);
+
                 if (!_notifiedAboutRdp)
                 {
                     MessageBox.Show(_uiContextManager.CurrentContext,
@@ -54,6 +86,7 @@ namespace KeePassWinHello
                         Settings.ProductName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     _notifiedAboutRdp = true;
                 }
+
                 return;
             }
             else
@@ -61,17 +94,23 @@ namespace KeePassWinHello
                 _notifiedAboutRdp = false;
             }
 
-            string dbPath = GetDbPath(keyPromptForm);
+            bool hasStoredKey = IsKeyForDataBaseExist(dbPath);
+
+            if (!hasStoredKey)
+                MarkManualAuthenticationPending(dbPath);
+
             if (keyPromptForm.SecureDesktopMode)
             {
-                if (IsKeyForDataBaseExist(dbPath))
+                if (hasStoredKey)
                     RestartPromptOnMainDesktopAndSuppressWarning(keyPromptForm);
             }
             else
             {
                 StopMonitorWarning();
                 RestoreSecureDesktopSettings();
-                Unlock(keyPromptForm, dbPath);
+
+                if (hasStoredKey)
+                    Unlock(keyPromptForm, dbPath);
             }
         }
 
@@ -175,23 +214,28 @@ namespace KeePassWinHello
                 if (!isDbLocking && Settings.Instance.GetAuthCacheType() == AuthCacheType.Local)
                 {
                     _keyStorage.Remove(dbPath);
+                    ClearManualAuthenticationPending(dbPath);
                 }
-                else if (Settings.Instance.Enabled)
+                else if (Settings.Instance.Enabled &&
+                         ConsumeManualAuthenticationPending(dbPath))
                 {
-                    _keyStorage.AddOrUpdate(dbPath, ProtectedKey.Create(databaseMasterKey, _keyCipher));
+                    _keyStorage.AddOrUpdate(
+                        dbPath,
+                        ProtectedKey.Create(databaseMasterKey, _keyCipher));
                 }
             }
             catch (AuthProviderKeyNotFoundException ex)
             {
-                // It's expected not to throw exceptions
                 ClaimCurrentCacheType(AuthCacheType.Local);
-                _uiContextManager.CurrentContext.ShowError(ex, "Credential Manager storage has been turned off. Use Options dialog to turn it on.");
+                _uiContextManager.CurrentContext.ShowError(
+                    ex,
+                    "Credential Manager storage has been turned off. Use Options dialog to turn it on.");
             }
             catch (AuthProviderInvalidKeyException ex)
             {
-                // It's expected not to throw exceptions
                 ClaimCurrentCacheType(AuthCacheType.Local);
-                _uiContextManager.CurrentContext.ShowError(ex,
+                _uiContextManager.CurrentContext.ShowError(
+                    ex,
                     "For security reasons Credential Manager storage has been turned off. Use Options dialog to turn it on.");
             }
             catch (AuthProviderUserCancelledException)

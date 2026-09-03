@@ -114,10 +114,29 @@ namespace KeePassWinHello
         public bool ContainsKey(string dbPath)
         {
             IntPtr ncredPtr = IntPtr.Zero;
+
             try
             {
-                bool hasKey = CredRead(GetTarget(dbPath), CRED_TYPE_GENERIC, 0, out ncredPtr).Result;
-                return hasKey && !IsExpired((CREDENTIAL)Marshal.PtrToStructure(ncredPtr, typeof(CREDENTIAL)));
+                bool hasKey = CredRead(
+                    GetTarget(dbPath),
+                    CRED_TYPE_GENERIC,
+                    0,
+                    out ncredPtr).Result;
+
+                if (!hasKey)
+                    return false;
+
+                var ncred = (CREDENTIAL)Marshal.PtrToStructure(
+                    ncredPtr,
+                    typeof(CREDENTIAL));
+
+                if (IsExpired(ncred))
+                {
+                    CredDelete(GetTarget(dbPath), CRED_TYPE_GENERIC, 0);
+                    return false;
+                }
+
+                return true;
             }
             finally
             {
@@ -206,7 +225,10 @@ namespace KeePassWinHello
             {
                 var ncred = (CREDENTIAL)Marshal.PtrToStructure(ncredPtr, typeof(CREDENTIAL));
                 if (IsExpired(ncred))
+                {
+                    CredDelete(GetTarget(dbPath), CRED_TYPE_GENERIC, 0);
                     return false;
+                }
 
                 data = new byte[ncred.CredentialBlobSize];
                 Marshal.Copy(ncred.CredentialBlob, data, 0, data.Length);

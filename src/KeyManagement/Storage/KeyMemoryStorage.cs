@@ -30,7 +30,14 @@ namespace KeePassWinHello
 
         private readonly IDictionary<string, Data> _keys = new ConcurrentDictionary<string, Data>();
 
-        public int Count { get { return _keys.Count; } }
+        public int Count
+        {
+            get
+            {
+                Purge();
+                return _keys.Count;
+            }
+        }
 
         public void AddOrUpdate(string dbPath, ProtectedKey protectedKey)
         {
@@ -45,8 +52,17 @@ namespace KeePassWinHello
         public bool ContainsKey(string dbPath)
         {
             Data data;
-            return _keys.TryGetValue(dbPath, out data)
-                && data.IsValid();
+
+            if (!_keys.TryGetValue(dbPath, out data))
+                return false;
+
+            if (!data.IsValid())
+            {
+                _keys.Remove(dbPath);
+                return false;
+            }
+
+            return true;
         }
 
         public bool TryGetValue(string dbPath, out ProtectedKey protectedKey)
