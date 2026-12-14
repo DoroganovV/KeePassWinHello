@@ -1,19 +1,26 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Forms;
 
 namespace KeePassWinHello
 {
-    class WinHelloProviderForegroundDecorator : IAuthProvider
+    internal sealed class WinHelloProviderForegroundDecorator : IAuthProvider
     {
         private readonly IAuthProvider _winHelloProvider;
         private readonly UIContextManager _uiContextManager;
 
-        public WinHelloProviderForegroundDecorator(IAuthProvider provider, UIContextManager uiContextManager)
+        public WinHelloProviderForegroundDecorator(
+            IAuthProvider provider,
+            UIContextManager uiContextManager)
         {
             if (provider == null)
                 throw new ArgumentNullException("provider");
+
+            if (uiContextManager == null)
+                throw new ArgumentNullException("uiContextManager");
 
             _winHelloProvider = provider;
             _uiContextManager = uiContextManager;
@@ -37,38 +44,34 @@ namespace KeePassWinHello
             return _winHelloProvider.Encrypt(data);
         }
 
+        // Two complementary ways to keep the Windows Hello prompt on top:
+        // 1. activate the KeePass window that owns the prompt before it appears (cuprum-72 fork);
+        // 2. watch for the prompt window by class and force it to the foreground (MJRT fork).
+        //    The dialog title is localized ("Безопасность Windows", "Windows-Sicherheit"...),
+        //    so only the window class is matched.
         public byte[] PromptToDecrypt(byte[] data)
         {
+            ActivateCurrentParentWindowSafe();
+
             using (var tokenSource = new CancellationTokenSource())
             {
                 Win32Window.AllowAllSetForeground();
                 var existingDialogs = Win32Window.FindAll(PromptWindowClass);
                 Task.Factory.StartNew(() => MakePromptWindowForegroundSafe(existingDialogs), tokenSource.Token);
 
+                byte[] result;
                 try
                 {
-                    var result = _winHelloProvider.PromptToDecrypt(data);
-                    BringKeePassMainWindowToFrontSafe();
-                    return result;
+                    result = _winHelloProvider.PromptToDecrypt(data);
                 }
                 catch
                 {
                     tokenSource.Cancel();
                     throw;
-                } 
-            }
-        }
+                }
 
-        private void BringKeePassMainWindowToFrontSafe()
-        {
-            try
-            {
-                var keePassWindowHandle = _uiContextManager.CurrentContext.ParentWindowHandle; //should not be null
-                Win32Window.GetOrNull(keePassWindowHandle).EnsureForeground();
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.Fail(ex.Message);
+                QueueKeePassMainWindowActivationSafe();
+                return result;
             }
         }
 
@@ -77,8 +80,6 @@ namespace KeePassWinHello
         private const string PromptWindowClass = null;
         private const string PromptWindowTitle = "Windows Security";
 #else
-        // The title is localized ("Windows-Sicherheit" on German Windows), so match the class only
-        // and take the dialog that appears after the prompt was started
         private const string PromptWindowClass = "Credential Dialog Xaml Host";
         private const string PromptWindowTitle = null;
 #endif
@@ -93,7 +94,83 @@ namespace KeePassWinHello
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.Fail(ex.Message);
+                Debug.Fail(ex.Message);
+            }
+        }
+
+        private void ActivateCurrentParentWindowSafe()
+        {
+            try
+            {
+                UIContext context =
+                    _uiContextManager.CurrentContext;
+
+                Form parentForm =
+                    context != null
+                        ? context.ParentWindow as Form
+                        : null;
+
+                if (parentForm == null ||
+                    parentForm.IsDisposed ||
+                    !parentForm.IsHandleCreated ||
+                    !parentForm.Visible)
+                {
+                    return;
+                }
+
+                parentForm.BringToFront();
+                parentForm.Activate();
+            }
+            catch (Exception ex)
+            {
+                Debug.Fail(ex.Message);
+            }
+        }
+
+        private void QueueKeePassMainWindowActivationSafe()
+        {
+            try
+            {
+                Form mainWindow =
+                    _uiContextManager.MainWindow;
+
+                if (mainWindow == null ||
+                    mainWindow.IsDisposed ||
+                    !mainWindow.IsHandleCreated)
+                {
+                    return;
+                }
+
+                mainWindow.BeginInvoke(
+                    (MethodInvoker)delegate
+                    {
+                        try
+                        {
+                            if (mainWindow.IsDisposed ||
+                                !mainWindow.IsHandleCreated ||
+                                !mainWindow.Visible ||
+                                mainWindow.WindowState ==
+                                    FormWindowState.Minimized)
+                            {
+                                return;
+                            }
+
+                            mainWindow.BringToFront();
+                            mainWindow.Activate();
+                        }
+                        catch (Exception ex)
+                        {
+                            Debug.Fail(ex.Message);
+                        }
+                    });
+            }
+            catch (InvalidOperationException ex)
+            {
+                Debug.Fail(ex.Message);
+            }
+            catch (Exception ex)
+            {
+                Debug.Fail(ex.Message);
             }
         }
     }

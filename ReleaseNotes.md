@@ -1,3 +1,21 @@
+﻿# KeePassWinHello 3.3.4 (DoroganovV fork)
+
+Merges fixes from the MJRT and cuprum-72 forks and adds key-retention hardening.
+
+- Windows Hello prompt no longer stays behind other windows on non-English Windows: the dialog is found by window class instead of the localized "Windows Security" title (MJRT, upstream #163).
+- Activate the KeePass window that owns the prompt before Windows Hello is shown; restore KeePass to the foreground afterwards without un-minimizing it (cuprum-72, upstream #86, #107). The MJRT forced-foreground of the Hello dialog, which cuprum-72 removed, is kept as a fallback.
+- Handle `WINBIO_E_INVALID_TICKET` (0x80098044) without dropping the stored key (MrSco/MJRT, upstream #113, #120).
+- Saved key expiration is no longer reset on every database lock (cuprum-72).
+- Transient Windows Hello failures (biometric service / TPM errors, Hello temporarily unavailable) no longer delete the stored key; the error is shown and the master password can be typed instead. The key is still removed when its data cannot be decrypted (`NTE_BAD_DATA`).
+- Update check points to this fork; `keepass.version` fixed (it had merge-conflict markers in cuprum-72).
+
+## cuprum-72 3.3.2 / 3.3.3
+
+- Fix #107: preserve the KeePass main-window state after successful Windows Hello authentication.
+- Fix #86: wait until the normal `KeyPromptForm` is shown before starting Windows Hello, making its owner visible and active.
+- Remove global foreground permission, synthetic Alt input, forced restore/minimize calls and localized global searches for the Windows Security dialog.
+- Make `UIContextManager` context mutations thread-safe and disposal idempotent.
+
 # [KeePassWinHello 3.3](https://github.com/sirAndros/KeePassWinHello/releases/tag/v3.3)
 
 Fixed following issues:

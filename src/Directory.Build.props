@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'KeePassWinHello'">
+    <BaseIntermediateOutputPath>obj\KeePassWinHello\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'KeePassWinHello.Debug'">
+    <BaseIntermediateOutputPath>obj\KeePassWinHello.Debug\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>
