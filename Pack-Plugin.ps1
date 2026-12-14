@@ -47,7 +47,7 @@ if (!$SkipRepack) {
     
     $excludedItems = '.*', '*.sln', 'bin', 'obj', '*.user', '*.ps1', '*.plgx', '*.md', '*.Debug.csproj', 'launchSettings.json', $tempDirName, 'Screenshots'
     Get-ChildItem $sources | 
-        Where-Object   { $i=$_; $res=$true; $excludedItems | ForEach-Object { $i -notlike $_ } | ForEach-Object { $res = $_ -and $res }; $res } |
+        Where-Object   { $i=$_.Name; $res=$true; $excludedItems | ForEach-Object { $i -notlike $_ } | ForEach-Object { $res = $_ -and $res }; $res } |
         ForEach-Object { Copy-Item $_.FullName $packingSourcesFolder -Recurse }
     
     $keePassExe = "$ProjectDir\lib\KeePass.exe"
