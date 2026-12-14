@@ -1,0 +1,121 @@
+name: Release plugin
+
+# Push a branch named release/<version> (e.g. release/3.3.4).
+# The version must match AssemblyVersion in src/Properties/AssemblyInfo.cs.
+# The workflow builds the PLGX and publishes GitHub release v<version>.
+
+on:
+  push:
+    branches:
+      - 'release/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      # Official hashes: https://keepass.info/integrity.html
+      KEEPASS_VERSION: '2.62'
+      KEEPASS_SHA256: 49B008E4CA9E9DB9CB22E1173EC0F7676235B5309D7B47213CF81010CD1BBEED
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check version
+        id: version
+        shell: pwsh
+        run: |
+          $branchVersion = '${{ github.ref_name }}' -replace '^release/', ''
+          $assemblyInfo = Get-Content src/Properties/AssemblyInfo.cs -Raw
+          if ($assemblyInfo -notmatch 'AssemblyVersion\("([\d\.]+)"\)') {
+            throw 'AssemblyVersion not found'
+          }
+          $assemblyVersion = $Matches[1]
+          if ($branchVersion -ne $assemblyVersion) {
+            throw "Branch version '$branchVersion' does not match AssemblyVersion '$assemblyVersion'"
+          }
+          $versionFile = Get-Content keepass.version -Raw
+          if ($versionFile -notmatch "KeePassWinHello:$([regex]::Escape($assemblyVersion))\b") {
+            throw "keepass.version does not announce $assemblyVersion"
+          }
+          gh release view "v$assemblyVersion" --repo '${{ github.repository }}' 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            throw "Release v$assemblyVersion already exists"
+          }
+          $global:LASTEXITCODE = 0
+          "version=$assemblyVersion" >> $env:GITHUB_OUTPUT
+
+      - name: Download verified KeePass portable
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "KeePass-$env:KEEPASS_VERSION.zip"
+          $url = "https://downloads.sourceforge.net/project/keepass/KeePass%202.x/$env:KEEPASS_VERSION/KeePass-$env:KEEPASS_VERSION.zip"
+          & curl.exe --fail --location --retry 3 --output $archive $url
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Failed to download KeePass portable archive'
+          }
+
+          $actualHash = (Get-FileHash $archive -Algorithm SHA256).Hash
+          if ($actualHash -ne $env:KEEPASS_SHA256) {
+            throw "KeePass archive SHA-256 mismatch: $actualHash"
+          }
+
+          New-Item -ItemType Directory -Path lib -Force | Out-Null
+          Expand-Archive -Path $archive -DestinationPath lib -Force
+
+      - name: Compile against KeePass
+        shell: pwsh
+        run: dotnet build src/KeePassWinHello.Debug.csproj --configuration Release -p:DefineConstants=MONO
+
+      - name: Create PLGX
+        shell: pwsh
+        run: .\Pack-Plugin.ps1 -SkipChoco
+
+      - name: Create checksum
+        shell: pwsh
+        run: |
+          $plugin = Resolve-Path releases/KeePassWinHelloPlugin.plgx
+          $hash = (Get-FileHash $plugin -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  KeePassWinHelloPlugin.plgx" | Set-Content releases/KeePassWinHelloPlugin.plgx.sha256 -Encoding ascii
+
+      - name: Extract release notes
+        shell: pwsh
+        run: |
+          # Top section of ReleaseNotes.md: from the first "# " heading up to the next one
+          $lines = (Get-Content ReleaseNotes.md -Encoding utf8)
+          $notes = New-Object System.Collections.Generic.List[string]
+          $started = $false
+          foreach ($line in $lines) {
+            if ($line -match '^# ') {
+              if ($started) { break }
+              $started = $true
+              continue
+            }
+            if ($started) { $notes.Add($line) }
+          }
+          $notes.Add('')
+          $notes.Add('Built against KeePass ${{ env.KEEPASS_VERSION }}. Put `KeePassWinHelloPlugin.plgx` into the KeePass `Plugins` folder.')
+          $notes | Set-Content (Join-Path $env:RUNNER_TEMP 'notes.md') -Encoding utf8
+
+      - name: Publish release
+        shell: pwsh
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          gh release create "v$version" `
+            releases/KeePassWinHelloPlugin.plgx `
+            releases/KeePassWinHelloPlugin.plgx.sha256 `
+            --repo '${{ github.repository }}' `
+            --target '${{ github.sha }}' `
+            --title "KeePassWinHello $version" `
+            --notes-file (Join-Path $env:RUNNER_TEMP 'notes.md')
+          if ($LASTEXITCODE -ne 0) {
+            throw 'gh release create failed'
+          }

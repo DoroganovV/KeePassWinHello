@@ -1,16 +1,39 @@
-Quick unlock with Windows Hello for KeePass 2
+﻿Quick unlock with Windows Hello for KeePass 2
 =============================================
 
 Fork status
 -----------
 
-This fork keeps the upstream KeePassWinHello 3.3.1 behavior and adds fixes for Windows Hello face unlock failures seen as `NCryptDecrypt: 0x80098044 (WINBIO_E_INVALID_TICKET)` on a fresh KeePass launch.
+This is a maintained fork of [sirAndros/KeePassWinHello](https://github.com/sirAndros/KeePassWinHello) (last upstream release 3.3.1, April 2024). It merges fixes from the [MJRT](https://github.com/MJRT/KeePassWinHello) and [cuprum-72](https://github.com/cuprum-72/KeePassWinHello) forks and adds its own key-retention fix. Tested with KeePass 2.62 on Windows 11 with two PCs.
 
-It includes the upstream fixes from [#159](https://github.com/sirAndros/KeePassWinHello/pull/159) and [#163](https://github.com/sirAndros/KeePassWinHello/pull/163), including support for localized Windows Security dialog titles. Prebuilt `.plgx` packages are available from this fork's [Releases](https://github.com/MJRT/KeePassWinHello/releases).
+Prebuilt .plgx packages: [Releases](https://github.com/DoroganovV/KeePassWinHello/releases).
+
+### What is fixed (3.3.4)
+
+* **Windows Hello prompt hidden behind other windows on non-English Windows.** Upstream searched for the dialog by its English title "Windows Security"; on localized Windows ("Безопасность Windows", "Windows-Sicherheit"...) the search failed and the prompt stayed in the background. The dialog is now found by window class (MJRT, upstream [#163](https://github.com/sirAndros/KeePassWinHello/pull/163)).
+* **Prompt focus.** The KeePass window that owns the prompt is activated before Windows Hello is shown, and KeePass is restored to the foreground afterwards without un-minimizing it (cuprum-72, upstream [#86](https://github.com/sirAndros/KeePassWinHello/issues/86), [#107](https://github.com/sirAndros/KeePassWinHello/issues/107)). The MJRT forced-foreground of the Hello dialog is kept as a fallback.
+* **NCryptDecrypt: 0x80098044 (WINBIO_E_INVALID_TICKET)** no longer drops the stored key (MrSco/MJRT, upstream [#159](https://github.com/sirAndros/KeePassWinHello/pull/159), [#113](https://github.com/sirAndros/KeePassWinHello/issues/113), [#120](https://github.com/sirAndros/KeePassWinHello/issues/120)).
+* **Stored keys "falling off".** Upstream deleted the stored key on *any* Windows Hello error. Transient failures (biometric service or TPM errors, Windows Hello temporarily unavailable) now keep the key: the error is shown and the master password can be typed this time. The key is still removed when its data cannot be decrypted (NTE_BAD_DATA).
+* **Key expiration** is no longer reset on every database lock (cuprum-72).
+* Update check (keepass.version) points to this fork.
+
+### Using it on several PCs
+
+A Windows Hello key lives in the TPM of one device and never leaves it, even when both PCs use the same Microsoft account. So each PC keeps its own encrypted copy of the master key in its local Windows Credential Manager, and the PCs do not interfere with each other. On every PC:
+
+1. Put KeePassWinHelloPlugin.plgx into the KeePass Plugins folder (remove other Windows Hello plugins such as WinHelloUnlock).
+2. In *Tools → Options → WindowsHello* enable *Store keys in the Windows Credential Manager* and choose *Never* for invalidation. Consider unchecking *Revoke current key in case Windows Hello prompt was cancelled*: with it, an accidental cancel deletes the stored key.
+3. Open the database with the master password, then lock it (Ctrl+L) or close it: the key is stored. Next unlocks use Windows Hello.
+
+Face recognition asks for an extra *OK* click while fingerprint does not: this is Windows Hello's own intent confirmation for passive biometrics and cannot be skipped by the plugin.
+
+### Releasing
+
+Push a branch named elease/<version> (for example elease/3.3.4) whose src/Properties/AssemblyInfo.cs has the same version. GitHub Actions builds the .plgx against a verified KeePass portable and publishes release <version> with the plugin, its SHA-256 and the top section of ReleaseNotes.md.
 
 [![Build Status](https://travis-ci.org/sirAndros/KeePassWinHello.svg?branch=master)](https://travis-ci.org/sirAndros/KeePassWinHello)
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=sirAndros_KeePassWinHello&metric=alert_status)](https://sonarcloud.io/dashboard?id=sirAndros_KeePassWinHello)
-[![GitHub All Releases](https://img.shields.io/github/downloads/sirAndros/KeePassWinHello/total)](https://github.com/sirAndros/KeePassWinHello/releases)
+[![GitHub All Releases](https://img.shields.io/github/downloads/DoroganovV/KeePassWinHello/total)](https://github.com/DoroganovV/KeePassWinHello/releases)
 [![Chocolatey](https://img.shields.io/chocolatey/dt/keepass-plugin-winhello?label=chocolatey)](https://chocolatey.org/packages/keepass-plugin-winhello)
 
 
@@ -52,7 +75,7 @@ How to Install
 Place [KeePassWinHelloPlugin.plgx][binLink] into `Plugins` folder in your KeePass installation
 *(by default is `C:\Program Files (x86)\KeePass Password Safe 2`)*.
 
-[binLink]: https://github.com/sirAndros/KeePassWinHello/releases "Plugin Releases"
+[binLink]: https://github.com/DoroganovV/KeePassWinHello/releases "Plugin Releases"
 
 Or you can use [Chocolatey](https://chocolatey.org/packages/keepass-plugin-winhello) to install it in a more automated manner:
 

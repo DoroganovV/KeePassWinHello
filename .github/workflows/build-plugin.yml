@@ -1,10 +1,11 @@
-name: Build patched plugin
+name: Build plugin
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - fix/windows-hello-face
+      - master
+  pull_request:
 
 permissions:
   contents: read
@@ -13,8 +14,8 @@ jobs:
   build:
     runs-on: windows-latest
     env:
-      KEEPASS_VERSION: 2.61.1
-      KEEPASS_SHA256: 3952354DB9B117E906F7CD4F9F5591065B95186472370DA47F46F3E246FEA864
+      KEEPASS_VERSION: '2.62'
+      KEEPASS_SHA256: 49B008E4CA9E9DB9CB22E1173EC0F7676235B5309D7B47213CF81010CD1BBEED
 
     steps:
       - name: Checkout
